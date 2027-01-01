@@ -1,152 +1,176 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><title>Vault Stage 4: Sumo Ring</title>
-<link href="https://fonts.googleapis.com/css2?family=Lilita+One&display=swap" rel="stylesheet"><style>
-*{box-sizing:border-box;margin:0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none}
-body{overflow:hidden;height:100vh;background:#7a3b22;color:#fff;font:400 16px 'Lilita One',Impact,sans-serif;text-align:center}
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><title>Vault Stage 4: Lava Sumo</title><style>
+*{box-sizing:border-box;margin:0;user-select:none;-webkit-user-select:none;touch-action:none}
+body{overflow:hidden;background:#1b1030;color:#fff;font:700 15px system-ui,sans-serif;text-align:center}
 canvas{position:fixed;inset:0;width:100%;height:100%}
-#top{position:fixed;top:8px;left:8px;right:8px;background:#14213dee;border:3px solid #ffd35a;border-radius:14px;padding:8px}
-#push,#host{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));border:5px solid #fff;color:#fff;font:inherit;cursor:pointer;box-shadow:0 7px 0 #0007}
-#push{width:min(300px,86%);height:110px;border-radius:60px;font-size:40px}#push:active{margin-bottom:-5px}
-#host{background:#27a83f;border-radius:16px;padding:14px 24px;font-size:20px;white-space:nowrap}
+#top{position:fixed;top:6px;left:8px;right:8px;text-shadow:0 2px 3px #000}
+#pad,#hb{position:fixed;left:0;right:0;bottom:calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;justify-content:center;padding:0 8px}
+button{font:900 18px system-ui;color:#fff;border:3px solid #ffd35a;border-radius:16px;padding:14px 22px;background:#b45309}
+#pad{pointer-events:none;color:#ffd35a;font-size:17px;text-shadow:0 2px 3px #000}
 [hidden]{display:none!important}
-</style></head><body><canvas id="c"></canvas><div id="top">Connecting…</div><button id="push" hidden>PUSH!</button><button id="host" hidden></button>
+</style></head><body><canvas id="c"></canvas><div id="top">Connecting…</div>
+<div id="pad" hidden>👊 TAP = PUNCH &nbsp; ✋ HOLD = GUARD</div>
+<div id="hb"><button id="host" hidden></button></div>
 <script>
 const DB="https://livepulse2-default-rtdb.firebaseio.com",qs=new URLSearchParams(location.search),room=qs.get("room")||"",pid=qs.get("pid")||"",isHost=qs.get("role")!=="player";
-const PLAYERS=4,WINNERS=2,WAIT=4000,SECS=90,RAD=1.4,NOW={".sv":"timestamp"},COL=["#2f80ed","#2fbf4a","#f4c20d","#e5383b"];
-const $=id=>document.getElementById(id),arr=o=>Object.values(o||{});
+const EDGE=4,WIND=220,NOW={".sv":"timestamp"},COL=["#2563eb","#dc2626"];
+const $=id=>document.getElementById(id),arr=o=>Object.values(o||{}),enc=encodeURIComponent;
 const api=async(p,m,b)=>{const r=await fetch(`${DB}/rooms/${room}/${p}.json`,m?{method:m,body:JSON.stringify(b)}:{cache:"no-store"});if(!r.ok)throw r.status;return r.json()};
-let V={},P={},G={status:"idle"},R={},off=0,synced=false,me=null,round=0,cool=0,ac,ending=false,busy=false,fast=false,sending=false;
-const coins=i=>P[i]?.coins||0,name=i=>String(P[i]?.name||i).slice(0,10);
-/* only the best 4 of Stage 3 fight */
-const entrants=()=>arr(V.r3g?.q).filter(i=>P[i]).slice(0,PLAYERS);
-const ids=()=>G.status==="idle"?entrants():arr(G.ids);
-const now=()=>Date.now()+off;
-const time=()=>(now()-(G.start||0)-WAIT)/1000;
-const ringR=()=>Math.max(2.2,10-Math.max(0,time())*.1);
-const aim=n=>(now()/1000*3.2+n*1.57)%6.283;
-function spawn(n){const a=n*1.5708+.785;return{x:Math.cos(a)*5,y:Math.sin(a)*5}}
-const lives=i=>(i===pid&&me?me:R[i])?.l??G.lives?.[i]??3;
-function tone(f,to,d=.15,v=.2){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.type="square";o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(to,t+d);g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d)}
-/* your own phone moves your wrestler, so the button reacts at once */
-function push(){
-  ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();
-  if(!me||G.status!=="play"||time()<0||me.l<1||now()<cool)return;
-  const a=aim(ids().indexOf(pid));me.vx+=Math.cos(a)*10;me.vy+=Math.sin(a)*10;cool=now()+700;
-  tone(180,520);navigator.vibrate?.(30);send();
-}
-$("push").onpointerdown=push;
-onkeydown=e=>{if(e.code==="Space"&&!e.repeat){e.preventDefault();push()}};
-async function send(){
-  if(!me||sending||G.status!=="play")return;sending=true;
-  try{await api(`vault/r4p/${encodeURIComponent(pid)}`,"PUT",{...me,t:NOW})}catch(e){}
-  sending=false;
-}
-function step(dt){
-  if(!me||G.status!=="play"||time()<0||me.l<1)return;
-  const f=Math.pow(.16,dt);me.vx*=f;me.vy*=f;me.x+=me.vx*dt;me.y+=me.vy*dt;
-  ids().forEach(i=>{
-    const o=R[i];if(i===pid||!o||o.l<1)return;
-    const age=Math.min(.3,Math.max(0,(now()-o.t)/1000)),ox=o.x+o.vx*age,oy=o.y+o.vy*age;
-    let x=me.x-ox,y=me.y-oy,h=Math.hypot(x,y)||.01;if(h>RAD*2)return;x/=h;y/=h;
-    me.x+=x*(RAD*2-h)*.5;me.y+=y*(RAD*2-h)*.5;
-    const hit=(o.vx-me.vx)*x+(o.vy-me.vy)*y;
-    if(hit>1){me.vx+=x*hit*1.1;me.vy+=y*hit*1.1;tone(120,60,.2,.3);navigator.vibrate?.(80)}
-  });
-  if(Math.hypot(me.x,me.y)>ringR()){
-    me.l--;tone(600,60,.6,.3);navigator.vibrate?.(300);
-    Object.assign(me,spawn(ids().indexOf(pid)),{vx:0,vy:0});me.x*=ringR()/10;me.y*=ringR()/10;
-    if(!me.l)me.o=now();
-    send();
+let V={},P={},G={status:"idle"},off=0,synced=false,busy=false,used={},last=0,note="",myPunch=0,lastTap=0,holdT=0,down=false,holding=false;
+const now=()=>Date.now()+off,name=i=>String(P[i]?.name||i).slice(0,12),coins=i=>P[i]?.coins||0;
+const entrants=()=>arr(V.r3g?.q).filter(i=>P[i]).slice(0,4).sort((a,b)=>coins(b)-coins(a));
+const fresh=(d,wait=3000)=>Object.assign(d,{x:0,s:[100,100],m:["",""],at:[0,0],stun:[0,0],by:0,go:now()+wait,end:now()+wait+30000});
+const myDuel=()=>arr(G.d).find(d=>d.p.includes(pid));
+
+/* only the host runs the fight, so every screen shows the same result */
+function sim(d,inputs){
+  const t=now();if(d.win)return;
+  if(d.fall!=null){
+    if(t<d.go)return;
+    if(Math.max(...d.w)>=2){d.win=d.p[d.w[0]>=2?0:1];return}
+    delete d.fall;fresh(d);return;
+  }
+  const dt=Math.min(.5,(t-(d.tick||t))/1000);d.tick=t;
+  if(t<d.go){d.p.forEach(i=>{if(inputs[i])used[i]=inputs[i].n});return}
+  for(const k of[0,1]){
+    const o=1-k,dir=k?-1:1,c=inputs[d.p[k]]||{n:0},free=t>=d.stun[k];
+    d.s[k]=Math.max(0,Math.min(100,d.s[k]+(d.m[k]==="guard"?-22:28)*dt));
+    if(d.m[k]==="punch"){
+      if(t-d.at[k]<WIND)continue;
+      if(d.m[o]==="guard"){d.s[o]=Math.max(0,d.s[o]-15);d.x-=dir*.25;d.stun[k]=t+450}
+      else{d.x+=dir*(d.full?.[k]?.75:.25);d.stun[o]=t+180}
+      d.m[k]="";d.hit=t;d.by=k;continue;
+    }
+    if(d.m[k]==="guard"&&(!c.h||d.s[k]<=0))d.m[k]="";
+    if(c.n>(used[d.p[k]]||0)&&free){used[d.p[k]]=c.n;d.full=d.full||[false,false];d.full[k]=d.s[k]>=18;d.s[k]=Math.max(0,d.s[k]-18);d.m[k]="punch";d.at[k]=t}
+    else if(c.h&&free&&d.s[k]>10)d.m[k]="guard";
+  }
+  if(Math.abs(d.x)>=EDGE||t>d.end){
+    const w=d.x>0?0:d.x<0?1:coins(d.p[0])>=coins(d.p[1])?0:1;
+    d.w[w]++;d.fall=1-w;d.go=t+2500;d.m=["",""];
   }
 }
 async function start(){
-  const list=entrants();if(list.length<=WINNERS){$("top").textContent="Need at least 3 players from Stage 3";return}
-  const top=[...list].sort((a,b)=>coins(b)-coins(a))[0],lv={};list.forEach(i=>lv[i]=i===top?4:3);
-  await api("vault/r4p","DELETE");R={};
-  await api("vault/r4g","PUT",{game:V.r2g?.round||0,status:"play",ids:list,lives:lv,start:NOW});
+  const l=entrants();
+  if(l.length<2){note="Stage 3 se kam se kam 2 players chahiye";return}
+  const game=V.r2g?.round||0;
+  if(l.length===2)return api("vault/r4g","PUT",{game,status:"done",q:l});
+  const pairs=l.length===4?[[l[0],l[3]],[l[1],l[2]]]:[[l[1],l[2]]];
+  await api("vault/r4i","DELETE");used={};
+  await api("vault/r4g","PUT",{game,status:"play",ids:l,d:pairs.map(p=>fresh({p,w:[0,0]},5000))});
 }
 async function finish(){
-  if(ending)return;ending=true;
-  try{
-    await load();R=(await api("vault/r4p"))||{};
-    if(G.status==="play"){
-      const q=ids().sort((a,b)=>lives(b)-lives(a)||(R[b]?.o||0)-(R[a]?.o||0)||coins(b)-coins(a)).slice(0,WINNERS);
-      const patch={"r4g/status":"done","r4g/q":q,"r4g/out":ids().filter(i=>!q.includes(i))};
-      ids().forEach(i=>{const w=q.includes(i);patch[`players/${i}/coins`]=coins(i)+(w?500:0);patch[`players/${i}/alive`]=w;if(!w)patch[`players/${i}/why`]="Sumo Ring: pushed out"});
-      await api("vault","PATCH",patch);await load();
-    }
-  }finally{ending=false}
+  const q=arr(G.d).map(d=>d.win);if(G.ids.length===3)q.unshift(G.ids[0]);
+  const patch={"r4g/status":"done","r4g/q":q};
+  G.ids.forEach(i=>{const ok=q.includes(i);patch[`players/${i}/coins`]=coins(i)+(ok?500:0);patch[`players/${i}/alive`]=ok;if(!ok)patch[`players/${i}/why`]="Lava Sumo: lost the duel"});
+  await api("vault","PATCH",patch);
 }
 async function load(){
   V=(await api("vault"))||{};P=V.players||{};
-  const g=V.r4g;G=g&&g.status&&g.game===(V.r2g?.round||0)?g:{status:"idle"};
-  if((G.start||0)!==round){round=G.start||0;me=null;R={}}
-  if(!isHost&&!me&&G.status==="play"&&ids().includes(pid))me={...spawn(ids().indexOf(pid)),vx:0,vy:0,l:G.lives[pid],o:0,...((await api(`vault/r4p/${encodeURIComponent(pid)}`))||{})};
+  const g=V.r4g;G=g&&g.game===(V.r2g?.round||0)&&g.status?g:{status:"idle"};
+}
+async function loop(){
+  try{
+    if(!room)note="Room PIN missing (?room=PIN)";
+    else{
+      if(!synced){const t=Date.now(),s=await api(`vault/r4ping/${enc(pid||"host")}`,"PUT",NOW);off=s-(t+Date.now())/2;synced=true}
+      if(now()-last>600||G.status!=="play"){await load();last=now()}
+      else if(!isHost){const g=await api("vault/r4g");if(g)G=g}
+      if(!isHost&&V.stage==="r5_final")return location.replace(`vault-stage5.html?room=${enc(room)}&role=player&pid=${enc(pid)}`);
+      if(isHost&&G.status==="play"){
+        const inp=(await api("vault/r4i"))||{};
+        arr(G.d).forEach(d=>sim(d,inp));
+        await api("vault/r4g/d","PUT",G.d);
+        if(arr(G.d).every(d=>d.win)){await load();await finish();await load()}
+      }
+      ui();
+    }
+  }catch(e){$("top").textContent="Network problem. Retrying…"}
+  if(note)$("top").textContent=note;
+  setTimeout(loop,120);
 }
 function ui(){
-  const s=G.status,n=ids().indexOf(pid);
-  $("top").textContent=s==="done"?"To the Grand Final: "+arr(G.q).map(name).join(" & "):s==="idle"?`Sumo Ring: ${entrants().length} fighters. Tap PUSH to charge where your arrow points. Last 2 win.`:n<0?"You are watching 👀":me&&me.l<1?"You are out 💥":time()<0?"Get ready!":"Push them out of the ring!";
-  $("push").hidden=isHost||s!=="play"||n<0||!(me?.l>0);if(n>=0)$("push").style.background=COL[n];
-  $("host").hidden=!isHost;$("host").textContent=s==="idle"?"Start fight":s==="play"?"End now":"Grand Final";
+  const s=G.status,d=s==="play"&&myDuel();
+  $("top").textContent=s==="done"?"Grand Final: "+arr(G.q).map(name).join(" vs "):s==="idle"?"Lava Sumo: punch maar kar saamne wale ko lava mein girao. Best of 3.":isHost?"Fight live! Is tab ko khula rakho.":!d?"Fight dekho 👀":d.win?(d.win===pid?"Tum jeet gaye! 🎉":"Tum haar gaye"):`Tum ${d.p[0]===pid?"BLUE (left)":"RED (right)"} ho`;
+  $("pad").hidden=isHost||!d||!!d.win;
+  $("host").hidden=!isHost||s==="play";$("host").textContent=s==="done"?"Grand Final":"Start fights";
 }
-async function poll(){
-  if(!room){$("top").textContent="Room PIN missing (?room=PIN)";return}
-  if(busy||ending)return;busy=true;
-  try{
-    if(!synced){const t=Date.now(),s=await api(`vault/r4ping/${encodeURIComponent(pid||"host")}`,"PUT",NOW);off=s-(t+Date.now())/2;synced=true}
-    await load();
-    if(!isHost&&V.stage==="r5_final")return location.replace(`vault-stage5.html?room=${encodeURIComponent(room)}&role=player&pid=${encodeURIComponent(pid)}`);
-    if(G.status==="done")R=V.r4p||R;
-    ui();
-  }catch(e){$("top").textContent="Network problem. Retrying…"}
-  busy=false;
+const send=()=>api(`vault/r4i/${enc(pid)}`,"PUT",{n:lastTap,h:holding}).catch(()=>{});
+const canFight=()=>!isHost&&G.status==="play"&&myDuel()&&!myDuel().win;
+function press(){if(down||!canFight())return;down=true;holdT=setTimeout(()=>{holding=true;send()},200)}
+function release(){
+  if(!down)return;down=false;clearTimeout(holdT);
+  if(holding)holding=false;else{lastTap=Date.now();myPunch=now();navigator.vibrate?.(30)}
+  send();
 }
-/* fast positions; the host also ends the fight */
-setInterval(async()=>{
-  if(G.status!=="play"||fast||ending)return;fast=true;
-  try{
-    R=(await api("vault/r4p"))||{};
-    if(isHost){
-      /* a fighter whose phone stopped updating is out once the ring passes them */
-      for(const i of ids()){const o=R[i];if(time()>5&&(!o||now()-o.t>6000)&&(!o||Math.hypot(o.x,o.y)>ringR())){R[i]={x:0,y:0,vx:0,vy:0,t:now(),...o,l:0,o:o?.o||now()};await api(`vault/r4p/${encodeURIComponent(i)}`,"PUT",R[i])}}
-      if(time()>SECS||time()>0&&ids().filter(i=>lives(i)>0).length<=WINNERS)await finish();
-    }
-  }catch(e){}
-  fast=false;
-},120);
-setInterval(send,120);
+addEventListener("pointerdown",press);addEventListener("pointerup",release);addEventListener("pointercancel",release);
+onkeydown=e=>{if(e.code==="Space"&&!e.repeat)press()};onkeyup=e=>{if(e.code==="Space")release()};
 $("host").onclick=async()=>{
-  $("host").disabled=true;
-  try{await load();if(G.status==="idle")await start();else if(G.status==="play")await finish();else{await api("vault","PATCH",{stage:"r5_final"});location.href=`vault-stage5.html?room=${encodeURIComponent(room)}&role=host`}await load();if(G.status!=="idle")ui()}catch(e){$("top").textContent="Network problem. Press again"}
+  note="";$("host").disabled=true;
+  try{await load();if(G.status==="done"){await api("vault","PATCH",{stage:"r5_final"});location.href=`vault-stage5.html?room=${enc(room)}&role=host`}else if(G.status==="idle"){await start();await load()}}catch(e){note="Network problem. Dobara dabao"}
   $("host").disabled=false;
 };
-setInterval(poll,500);poll();
-/* drawing */
-const cv=$("c"),g=cv.getContext("2d"),seen={};
-const oval=(x,y,rx,ry,f,line)=>{g.beginPath();g.ellipse(x,y,rx,ry,0,0,7);g.fillStyle=f;g.fill();if(line){g.lineWidth=line;g.strokeStyle="#3a1c10";g.stroke()}};
-let last=performance.now();
-(function frame(ms=last){
-  requestAnimationFrame(frame);
-  const dt=Math.min(.05,Math.max(0,(ms-last)/1000));last=ms;step(dt);
-  const W=innerWidth,H=innerHeight,d=Math.min(2,devicePixelRatio||1);if(cv.width!==Math.round(W*d)||cv.height!==Math.round(H*d)){cv.width=W*d;cv.height=H*d}g.setTransform(d,0,0,d,0,0);
-  const u=Math.min(W/23,(H-230)/23),cx=W/2,cy=(H-60)/2,r=(G.status==="idle"?10:ringR())*u;
-  g.fillStyle="#7a3b22";g.fillRect(0,0,W,H);
-  g.fillStyle="#d9a066";g.fillRect(cx-11*u,cy-11*u,22*u,22*u);g.lineWidth=u*.5;g.strokeStyle="#8a5a2b";g.strokeRect(cx-11*u,cy-11*u,22*u,22*u);
-  oval(cx,cy,r+u*.5,r+u*.5,"#b9772f",3);oval(cx,cy,r,r,"#f6dfa6",3);
-  for(let i=0;i<36;i++){const a=i*.1745;oval(cx+Math.cos(a)*(r+u*.25),cy+Math.sin(a)*(r+u*.25),u*.35,u*.35,"#fff3c4",1.5)}
-  g.fillStyle="#fff";[-1.6,1.3].forEach(x=>g.fillRect(cx+x*u,cy-u,u*.3,u*2));
-  ids().forEach((i,n)=>{
-    let p=i===pid&&me?me:R[i]||(G.status==="idle"||!R[i]?spawn(n):null);if(!p||lives(i)<1)return;
-    const o=seen[i]||(seen[i]={x:p.x,y:p.y}),k=i===pid?1:.3;o.x+=(p.x-o.x)*k;o.y+=(p.y-o.y)*k;
-    const x=cx+o.x*u,y=cy+o.y*u,s=RAD*u,a=aim(n);
-    oval(x+s*.15,y+s*.25,s,s,"#0003");
-    [-1,1].forEach(q=>oval(x+q*s*.95,y+s*.1,s*.34,s*.34,"#f0b183",2));
-    oval(x,y,s,s,"#f8c49a",3);oval(x,y+s*.3,s*.82,s*.5,COL[n],2);
-    oval(x,y-s*.22,s*.55,s*.55,"#ffd2ab",2);oval(x,y-s*.52,s*.45,s*.24,"#1d1410");oval(x,y-s*.78,s*.16,s*.16,"#1d1410");
-    g.strokeStyle="#1d1410";g.lineWidth=2;[-1,1].forEach(q=>{g.beginPath();g.moveTo(x+q*s*.32,y-s*.28);g.lineTo(x+q*s*.1,y-s*.18);g.stroke()});
-    if(G.status==="play"){g.save();g.translate(x,y);g.rotate(a);g.beginPath();g.moveTo(s*2.1,0);g.lineTo(s*1.35,-s*.45);g.lineTo(s*1.35,s*.45);g.closePath();g.fillStyle=COL[n];g.fill();g.lineWidth=3;g.strokeStyle="#fff";g.stroke();g.restore()}
-    g.font="14px 'Lilita One',sans-serif";g.textAlign="center";g.lineWidth=4;g.strokeStyle="#14213d";g.fillStyle=i===pid?"#ffd35a":"#fff";
-    const label=(i===pid?"YOU ":"")+name(i)+" "+"❤".repeat(lives(i));g.strokeText(label,x,y-s-6);g.fillText(label,x,y-s-6);
+loop();
+
+const g=$("c").getContext("2d");
+const oval=(x,y,rx,ry,f,r=0)=>{g.beginPath();g.ellipse(x,y,rx,ry,r,0,7);g.fillStyle=f;g.fill()};
+const limb=(pts,w,c)=>{g.lineCap=g.lineJoin="round";g.strokeStyle=c;g.lineWidth=w;g.beginPath();pts.forEach((p,i)=>i?g.lineTo(...p):g.moveTo(...p));g.stroke()};
+const skin=(x,y,r)=>{const s=g.createRadialGradient(x-r*.4,y-r*.4,r*.1,x,y,r*1.3);s.addColorStop(0,"#ffd9b8");s.addColorStop(.65,"#e5a073");s.addColorStop(1,"#a8613f");return s};
+/* drawn facing right, feet at 0,0, about 200 tall; each shape gets a dark outline */
+function wrestler(c,m,p,stun){
+  const guard=m==="guard",jab=m==="punch"?Math.sin(Math.min(1,p)*2.2):0,hip=guard?-52:-66;
+  const part=(pts,w,f)=>{limb(pts,w+6,"#3b1a0e");limb(pts,w,f)};
+  const ball=(x,y,rx,ry,f,r)=>{oval(x,y,rx+3,ry+3,"#3b1a0e",r);oval(x,y,rx,ry,f,r)};
+  part([[-14,hip],[-46,-40],[-40,-10]],32,"#b87048");part([[16,hip],[48,-42],[46,-10]],36,"#e09a6a");
+  ball(-34,-8,21,9,"#c98259");ball(54,-8,21,9,"#eeb088");
+  g.save();g.translate(0,hip);g.rotate(jab*.22-(stun?.2:0));
+  part(guard?[[-12,-76],[24,-48],[40,-96]]:[[-14,-76],[2,-42],[36,-68]],23,"#b87048");
+  ball(guard?42:40,guard?-102:-70,14,15,c);
+  ball(0,-48,46,58,skin(0,-48,58));ball(20,-70,27,21,skin(20,-70,28),.2);ball(16,-30,36,30,skin(16,-30,40));
+  oval(40,-26,3,5,"#7a3d24");limb([[2,-62],[20,-52],[42,-62]],3,"#8a4a3066");
+  ball(6,-3,47,17,c);g.fillStyle=c;g.fillRect(26,-4,20,44);g.fillStyle="#ffd35a";for(let i=0;i<4;i++)g.fillRect(27+i*5,36,3,13);g.fillRect(-36,-6,80,4);
+  ball(14,-117,27,29,skin(14,-117,29));
+  ball(6,-137,27,14,"#17100e",-.2);ball(2,-157,9,13,"#17100e",.6);oval(-10,-121,11,19,"#17100e");ball(-2,-113,5,9,"#d99266");
+  limb([[14,-131],[42,-124]],6,"#f8fafc");
+  limb([[23,-122],[38,-118]],4,"#17100e");oval(31,-114,3,stun?1:3,"#17100e");
+  ball(41,-108,7,6,"#d99266");if(m==="punch"||stun){oval(30,-97,7,6,"#5b1710")}else limb([[23,-98],[37,-99]],3,"#5b1710");
+  const hand=guard?[50,-116]:[42+jab*74,-66-jab*22];
+  part(guard?[[12,-80],[44,-54],hand]:[[12,-80],[24+jab*36,-46-jab*36],hand],27,"#eeb088");ball(hand[0]+6,hand[1],18,18,c);
+  g.restore();
+}
+function scene(d,y0,h,W){
+  const u=Math.min(W/10.5,h/5.6),cx=W/2,floor=y0+h*.74,t=now(),L=cx-(EDGE+.5)*u,BW=(EDGE+.5)*2*u,lava=floor+u*.9;
+  g.fillStyle="#2a0f1c";g.beginPath();g.moveTo(0,lava);g.lineTo(W*.22,floor-u*3);g.lineTo(W*.32,floor-u*3);g.lineTo(W*.55,lava);g.lineTo(W*.75,floor-u*1.8);g.lineTo(W,lava);g.fill();
+  oval(W*.27,floor-u*3,W*.05,7,"#ff7a1a");
+  const lg=g.createLinearGradient(0,lava,0,y0+h);lg.addColorStop(0,"#ffb300");lg.addColorStop(.3,"#f4511e");lg.addColorStop(1,"#5c0f0f");g.fillStyle=lg;g.fillRect(0,lava,W,y0+h-lava);
+  for(let i=0;i<10;i++){const q=(t/1600+i*.37)%1;oval((i*97+31)%W,lava+22-q*40,3+i%3,3+i%3,`rgba(255,225,90,${1-q})`)}
+  g.fillStyle="#4b4453";[-3,0,3].forEach(x=>g.fillRect(cx+x*u-u*.3,floor,u*.6,u*1.4));
+  g.fillStyle="#6b6375";g.fillRect(L,floor,BW,u*.6);g.fillStyle="#a8a0b3";g.fillRect(L,floor,BW,6);
+  g.strokeStyle="#3a3442";g.lineWidth=2;for(let x=L+u;x<L+BW;x+=u){g.beginPath();g.moveTo(x,floor+6);g.lineTo(x-6,floor+u*.6);g.stroke()}
+  d.p.forEach((id,k)=>{
+    let m=d.m[k],p=m?(t-d.at[k])/WIND:0;
+    if(id===pid){if(t-myPunch<WIND){m="punch";p=(t-myPunch)/WIND}else if(holding)m="guard"}
+    const dir=k?-1:1,stun=t<d.stun[k],s=u/85;
+    let x=cx+(d.x-dir*.95)*u,y=floor,rot=0;
+    if(d.fall===k){const q=Math.min(1,Math.max(0,1-(d.go-t)/2500)*1.8);x-=dir*q*u*1.6;y+=q*q*u*2;rot=-q*1.6}
+    g.save();oval(x,floor+4,u*.8,6,"#0005");g.translate(x,y);g.scale(dir*s,s);g.rotate(rot+(stun?Math.sin(t/60)*.06:0));wrestler(COL[k],m,p,stun);g.restore();
+    const bx=k?W-12-W*.36:12;
+    g.textAlign=k?"right":"left";g.font="900 14px system-ui";g.fillStyle="#fff";
+    g.fillText(`${name(id)} ${"★".repeat(d.w[k])}${id===pid?" (YOU)":""}`,k?W-12:12,y0+16);
+    g.fillStyle="#0007";g.fillRect(bx,y0+22,W*.36,8);g.fillStyle=d.s[k]<35?"#f59e0b":COL[k];g.fillRect(bx,y0+22,W*.36*d.s[k]/100,8);
+    if(m){g.textAlign="center";g.fillStyle="#ffd35a";g.fillText(m.toUpperCase()+"!",x,floor-u*3)}
   });
-  if(G.status==="play"&&time()<0){g.font="90px 'Lilita One',sans-serif";g.fillStyle="#14213d";g.textAlign="center";g.fillText(Math.ceil(-time()),cx,cy+30)}
+  if(t-d.hit<250){g.textAlign="center";g.font=`900 ${u*1.1}px system-ui`;g.fillStyle="#fff";g.fillText("💥",cx+d.x*u,floor-u*1.6)}
+  const msg=d.win?name(d.win)+" WINS!":d.fall!=null?"LAVA!":t<d.go?Math.ceil((d.go-t)/1000):"";
+  if(msg!==""){g.textAlign="center";g.font="900 34px system-ui";g.fillStyle="#ffd35a";g.fillText(msg,cx,y0+h*.24)}
+}
+(function frame(){
+  requestAnimationFrame(frame);
+  const c=$("c"),W=innerWidth,H=innerHeight,r=Math.min(2,devicePixelRatio||1);
+  if(c.width!==Math.round(W*r)||c.height!==Math.round(H*r)){c.width=W*r;c.height=H*r}
+  g.setTransform(r,0,0,r,0,0);
+  const sky=g.createLinearGradient(0,0,0,H);sky.addColorStop(0,"#14061f");sky.addColorStop(1,"#a8321f");g.fillStyle=sky;g.fillRect(0,0,W,H);
+  let list=arr(G.d);const mine=list.find(d=>d.p.includes(pid));if(mine&&!mine.win)list=[mine];
+  if(!list.length)list=[{p:entrants().slice(0,2),w:[0,0],x:0,s:[100,100],m:["",""],at:[0,0],stun:[0,0],by:0,go:0}];
+  const h=(H-150)/list.length;list.forEach((d,i)=>scene(d,40+i*h,h,W));
 })();
 </script></body></html>
